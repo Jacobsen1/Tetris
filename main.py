@@ -57,6 +57,9 @@ class TetrisApp:
         self.next_fig_title = self._panel_title('Next Figure', side)
         self.score_title = self._panel_title('Score', side)
         self.level_title = self._panel_title('Level', side)
+        # overlay texts rendered once, not every frame while paused / lost
+        self.paused_text = self._render_lines("Paused", "P / Esc to resume")
+        self.game_over_text = self._render_lines("Game Over", "R / Enter for a new game")
 
         self.figures = Figures(rng)
         self.clock = pg.time.Clock()
@@ -138,14 +141,16 @@ class TetrisApp:
         surface.blit(self.score_font.render(text, True, EMPTY_COLOR),
                      (panel_w / 2 - text_w / 2, panel_h / 2 - text_h / 2))
 
-    def _draw_overlay(self, *lines):
-        """Dim the board and centre ``lines`` of text on it (pause / game over)."""
+    def _render_lines(self, *lines):
+        return [self.myfont.render(line, True, WHITE) for line in lines]
+
+    def _draw_overlay(self, rendered_lines):
+        """Dim the board and centre pre-rendered text lines on it (pause / game over)."""
         self.game_screen.blit(self.overlay, (0, 0))
         w, h = self.game_screen.get_size()
         line_h = self.myfont.get_linesize()
-        top = h / 2 - line_h * len(lines) / 2
-        for i, line in enumerate(lines):
-            text = self.myfont.render(line, True, WHITE)
+        top = h / 2 - line_h * len(rendered_lines) / 2
+        for i, text in enumerate(rendered_lines):
             self.game_screen.blit(text, (w / 2 - text.get_width() / 2, top + i * line_h))
 
     def draw(self):
@@ -154,9 +159,9 @@ class TetrisApp:
         self.game.draw(self.game_screen)
         self.game.draw_outlines(self.x, self.y, self.fig_mat)
         if self.state == settings.GAME_STATE.PAUSED:
-            self._draw_overlay("Paused", "P / Esc to resume")
+            self._draw_overlay(self.paused_text)
         elif self.state == settings.GAME_STATE.LOST:
-            self._draw_overlay("Game Over", "R / Enter for a new game")
+            self._draw_overlay(self.game_over_text)
         self.game.draw_next_fig(self.next_fig_screen, self.figures.get_next_fig())
         self._draw_panel(self.next_fig_screen, self.next_fig_title)
         self._draw_value_panel(self.score_screen, self.score_title, settings.SCORE)

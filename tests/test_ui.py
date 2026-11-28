@@ -23,6 +23,14 @@ def cols(cells):
     return {c for _, c in cells}
 
 
+def lose(game):
+    for _ in range(30):
+        if game.state == settings.GAME_STATE.LOST:
+            return
+        game.press(pg.K_SPACE)
+    raise AssertionError("game did not end")
+
+
 # --- start-up -----------------------------------------------------------------
 
 def test_app_process_starts_and_keeps_running():
@@ -181,11 +189,7 @@ def test_rotating_next_to_landed_blocks_keeps_them(make_game):
 
 def test_stacking_to_the_top_ends_the_game(make_game):
     game = make_game("O")
-    for _ in range(30):
-        if game.state == settings.GAME_STATE.LOST:
-            break
-        game.press(pg.K_SPACE)
-    assert game.state == settings.GAME_STATE.LOST
+    lose(game)
 
     # game-over screen keeps rendering and ignores non-keyboard events
     game.post(pg.MOUSEMOTION, pos=(10, 10), rel=(1, 1), buttons=(0, 0, 0))
@@ -269,14 +273,6 @@ def test_pause_stops_falling_and_input_until_resumed(game, key):
 
 
 # --- restart -----------------------------------------------------------------------------
-
-def lose(game):
-    for _ in range(30):
-        if game.state == settings.GAME_STATE.LOST:
-            return
-        game.press(pg.K_SPACE)
-    raise AssertionError("game did not end")
-
 
 @pytest.mark.parametrize("key", [pg.K_r, pg.K_RETURN, pg.K_KP_ENTER])
 def test_restart_after_loss_starts_a_fresh_game(make_game, key):
