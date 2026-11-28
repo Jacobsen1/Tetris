@@ -333,3 +333,13 @@ def test_clearing_lines_scores_and_raises_level_and_speed(make_game):
     assert game.active_cells() == before
     game.frame(dt_ms=1)
     assert game.active_cells() == {(r + 1, c) for r, c in before}
+
+
+# --- regressions found in code review -------------------------------------------------------
+
+def test_pieces_fall_in_real_time_when_the_loop_runs(game):
+    before = min(rows(game.active_cells()))
+    with pytest.raises(TimeoutError):
+        asyncio.run(asyncio.wait_for(game.app.run(), timeout=1.0))
+    # 1 s at 300 ms per row is ~3 rows; frame CPU time alone would be far less
+    assert min(rows(game.active_cells())) - before >= 2
