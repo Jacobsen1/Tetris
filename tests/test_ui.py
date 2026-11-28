@@ -1,6 +1,6 @@
-import asyncio
 """UI tests that drive the real pygame window headlessly with key events."""
 
+import asyncio
 import os
 import subprocess
 import sys
@@ -191,8 +191,8 @@ def test_stacking_to_the_top_ends_the_game(make_game):
     game.press(pg.K_LEFT)
     assert game.state == settings.GAME_STATE.LOST
 
-    game.press(pg.K_ESCAPE)
-    assert game.state == settings.GAME_STATE.QUIT
+    game.press(pg.K_ESCAPE)  # Escape no longer quits; only R / Enter leave the game-over screen
+    assert game.state == settings.GAME_STATE.LOST
 
 
 def test_new_piece_spawning_into_blocks_ends_the_game(make_game):
@@ -210,19 +210,131 @@ def test_new_piece_spawning_into_blocks_ends_the_game(make_game):
     assert bottom_rows_before == set()
 
 
-def test_escape_quits_while_playing(game):
-    game.press(pg.K_ESCAPE)
-    assert game.state == settings.GAME_STATE.QUIT
-
-
 def test_closing_window_quits(game):
     game.post(pg.QUIT)
     assert game.state == settings.GAME_STATE.QUIT
 
 
-@pytest.mark.parametrize("key", [pg.K_LEFT, pg.K_RIGHT, pg.K_DOWN, pg.K_UP, pg.K_SPACE])
-def test_run_loop_exits_cleanly_after_input(game, key):
+def test_closing_window_is_ignored_in_the_browser(game, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "emscripten")
+    game.post(pg.QUIT)
+    assert game.state == settings.GAME_STATE.PLAYING
+
+
+@pytest.mark.parametrize("key", [pg.K_LEFT, pg.K_RIGHT, pg.K_DOWN, pg.K_UP, pg.K_SPACE, pg.K_ESCAPE])
+def test_run_loop_exits_cleanly_when_window_is_closed(game, key):
     post_key(key)
-    post_key(pg.K_ESCAPE)
-    asyncio.run(game.app.run())  # returns once ESC is processed
+    pg.event.post(pg.event.Event(pg.QUIT))
+    asyncio.run(game.app.run())  # returns once the close event is processed
     assert not pg.display.get_init()
+
+
+def test_escape_does_not_end_the_loop_in_the_browser(game, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "emscripten")
+    post_key(pg.K_ESCAPE)
+    with pytest.raises(TimeoutError):  # loop must keep running inside the hub iframe
+        asyncio.run(asyncio.wait_for(game.app.run(), timeout=0.3))
+    assert pg.display.get_init()
+    assert game.state != settings.GAME_STATE.QUIT
+
+    game.press(pg.K_ESCAPE)  # resume: input is accepted again
+    before = game.active_cells()
+    game.press(pg.K_LEFT)
+    assert game.active_cells() == {(r, c - 1) for r, c in before}
+
+
+# --- pause -----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("key", [pg.K_p, pg.K_ESCAPE])
+def test_pause_stops_falling_and_input_until_resumed(game, key):
+    color = game.app.game.current_color
+    before = game.active_cells()
+    game.press(key)
+    assert game.state == settings.GAME_STATE.PAUSED
+
+    game.frame(dt_ms=5000)
+    game.press(pg.K_LEFT)
+    game.press(pg.K_SPACE)
+    assert game.active_cells() == before
+    assert game.placed_cells() == set()
+    # "Paused" overlay dims the board
+    assert all(game.pixel(r, c) != color for r, c in before)
+
+    game.press(key)
+    assert game.state == settings.GAME_STATE.PLAYING
+    assert all(game.pixel(r, c) == color for r, c in before)
+    game.frame(dt_ms=300)
+    assert game.active_cells() == {(r + 1, c) for r, c in before}
+
+
+# --- restart -----------------------------------------------------------------------------
+
+def lose(game):
+    for _ in range(30):
+        if game.state == settings.GAME_STATE.LOST:
+            return
+        game.press(pg.K_SPACE)
+    raise AssertionError("game did not end")
+
+
+@pytest.mark.parametrize("key", [pg.K_r, pg.K_RETURN, pg.K_KP_ENTER])
+def test_restart_after_loss_starts_a_fresh_game(make_game, key):
+    game = make_game("O")
+    lose(game)
+    game.press(key)
+
+    assert game.state == settings.GAME_STATE.PLAYING
+    assert game.placed_cells() == set()
+    assert len(game.active_cells()) == 4
+    assert settings.SCORE == 0
+    assert game.app.game.level == 1
+    before = game.active_cells()
+    game.press(pg.K_LEFT)  # new game accepts input
+    assert game.active_cells() == {(r, c - 1) for r, c in before}
+
+
+def test_restart_keys_do_nothing_while_playing(game):
+    game.press(pg.K_SPACE)
+    placed = game.placed_cells()
+    game.press(pg.K_r)
+    game.press(pg.K_RETURN)
+    assert game.placed_cells() == placed
+
+
+# --- levels -------------------------------------------------------------------------------
+
+def test_fall_speed_curve():
+    from main import fall_interval_ms
+    speeds = [fall_interval_ms(level) for level in range(1, 30)]
+    assert speeds[0] == 300
+    assert all(a > b for a, b in zip(speeds, speeds[1:]) if a > speeds[-1])
+    assert speeds == sorted(speeds, reverse=True)
+    assert speeds[-1] >= 50
+
+
+def clear_bottom_lines(game, count):
+    for _ in range(count):
+        for c in [0, 1, 2, 3, 4, 9, 10, 11]:
+            game.fill(BOTTOM, c)
+        game.press(pg.K_SPACE)  # I piece drops into columns 5-8 and completes the row
+
+
+def test_clearing_lines_scores_and_raises_level_and_speed(make_game):
+    from main import fall_interval_ms
+    game = make_game("I")
+    clear_bottom_lines(game, 9)
+    assert game.placed_cells() == set()
+    assert settings.SCORE > 0
+    assert game.app.game.level == 1
+
+    clear_bottom_lines(game, 1)
+    assert game.app.game.lines == 10
+    assert game.app.game.level == 2
+
+    interval = fall_interval_ms(2)
+    assert interval < fall_interval_ms(1)
+    before = game.active_cells()
+    game.frame(dt_ms=interval - 1)
+    assert game.active_cells() == before
+    game.frame(dt_ms=1)
+    assert game.active_cells() == {(r + 1, c) for r, c in before}
