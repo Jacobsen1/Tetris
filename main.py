@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import asyncio
+import sys
 
 import pygame as pg
 
@@ -8,9 +9,25 @@ from Figures import Figures
 from game import Game
 import settings
 
-FALL_INTERVAL_MS = 300
+FALL_INTERVAL_MS = 300       # level 1
+FALL_SPEEDUP_MS = 25         # faster per level ...
+MIN_FALL_INTERVAL_MS = 50    # ... down to this floor
 BLACK = (0, 0, 0)
 WHITE = (255, 255, 255)
+OVERLAY_ALPHA = 170
+
+PAUSE_KEYS = (pg.K_p, pg.K_ESCAPE)
+RESTART_KEYS = (pg.K_r, pg.K_RETURN, pg.K_KP_ENTER)
+
+
+def fall_interval_ms(level):
+    """Milliseconds between automatic one-row drops at ``level`` (1-based)."""
+    return max(MIN_FALL_INTERVAL_MS, FALL_INTERVAL_MS - FALL_SPEEDUP_MS * (level - 1))
+
+
+def in_browser():
+    """True when running as WebAssembly via pygbag (e.g. in the game hub iframe)."""
+    return sys.platform == "emscripten"
 
 
 class TetrisApp:
@@ -21,7 +38,6 @@ class TetrisApp:
     """
 
     def __init__(self, rng=None) -> None:
-        settings.init()
         pg.init()
 
         self.main_screen = pg.display.set_mode(settings.WINDOW_SIZE)
@@ -30,18 +46,30 @@ class TetrisApp:
         self.game_screen = pg.surface.Surface(settings.GAME_SIZE)
         self.next_fig_screen = pg.surface.Surface((side, side))
         self.score_screen = pg.surface.Surface((side, side))
+        self.level_screen = pg.surface.Surface((side, side))
+        self.overlay = pg.surface.Surface(settings.GAME_SIZE)
+        self.overlay.fill(BLACK)
+        self.overlay.set_alpha(OVERLAY_ALPHA)
 
         self.myfont = pg.font.SysFont('Roboto', 30)
         self.score_font = pg.font.SysFont('Roboto', 45)
         # (rendered title, x position centring it in its side panel)
         self.next_fig_title = self._panel_title('Next Figure', side)
         self.score_title = self._panel_title('Score', side)
+        self.level_title = self._panel_title('Level', side)
+        # overlay texts rendered once, not every frame while paused / lost
+        self.paused_text = self._render_lines("Paused", "P / Esc to resume")
+        self.game_over_text = self._render_lines("Game Over", "R / Enter for a new game")
 
         self.figures = Figures(rng)
+        self.clock = pg.time.Clock()
+        self.new_game()
+
+    def new_game(self):
+        settings.init()
         self.game = Game(settings)
         self.x, self.y, self.fig_mat = self.new_figure()
         self.fall_time = 0
-        self.clock = pg.time.Clock()
 
     @property
     def state(self):
@@ -75,13 +103,24 @@ class TetrisApp:
             new_mat = self.figures.rotate()
             game.rotate(x, y, fig_mat, new_mat)
             fig_mat = new_mat
-        elif event.key == pg.K_ESCAPE:
-            self.state = settings.GAME_STATE.QUIT
         elif event.key == pg.K_SPACE:
             game.handle_space_event(x, y, fig_mat)
             x, y, fig_mat = self.new_figure()
 
         self.x, self.y, self.fig_mat = x, y, fig_mat
+
+    def handle_key(self, event):
+        states = settings.GAME_STATE
+        if self.state == states.PLAYING:
+            if event.key in PAUSE_KEYS:
+                self.state = states.PAUSED
+            else:
+                self.check_events(event)
+        elif self.state == states.PAUSED:
+            if event.key in PAUSE_KEYS:
+                self.state = states.PLAYING
+        elif self.state == states.LOST and event.key in RESTART_KEYS:
+            self.new_game()
 
     def _panel_title(self, text, panel_width):
         return self.myfont.render(text, True, WHITE), panel_width / 2 - self.myfont.size(text)[0] / 2
@@ -93,62 +132,78 @@ class TetrisApp:
         text, x = title
         surface.blit(text, (x, 15))
 
+    def _draw_value_panel(self, surface, title, value):
+        """Side panel with a title and a big centred number."""
+        self._draw_panel(surface, title)
+        text = str(value)
+        text_w, text_h = self.score_font.size(text)
+        panel_w, panel_h = surface.get_size()
+        surface.blit(self.score_font.render(text, True, EMPTY_COLOR),
+                     (panel_w / 2 - text_w / 2, panel_h / 2 - text_h / 2))
+
+    def _render_lines(self, *lines):
+        return [self.myfont.render(line, True, WHITE) for line in lines]
+
+    def _draw_overlay(self, rendered_lines):
+        """Dim the board and centre pre-rendered text lines on it (pause / game over)."""
+        self.game_screen.blit(self.overlay, (0, 0))
+        w, h = self.game_screen.get_size()
+        line_h = self.myfont.get_linesize()
+        top = h / 2 - line_h * len(rendered_lines) / 2
+        for i, text in enumerate(rendered_lines):
+            self.game_screen.blit(text, (w / 2 - text.get_width() / 2, top + i * line_h))
+
     def draw(self):
-        for surface in (self.game_screen, self.next_fig_screen, self.score_screen):
+        for surface in (self.game_screen, self.next_fig_screen, self.score_screen, self.level_screen):
             surface.fill(BLACK)
         self.game.draw(self.game_screen)
         self.game.draw_outlines(self.x, self.y, self.fig_mat)
+        if self.state == settings.GAME_STATE.PAUSED:
+            self._draw_overlay(self.paused_text)
+        elif self.state == settings.GAME_STATE.LOST:
+            self._draw_overlay(self.game_over_text)
         self.game.draw_next_fig(self.next_fig_screen, self.figures.get_next_fig())
         self._draw_panel(self.next_fig_screen, self.next_fig_title)
+        self._draw_value_panel(self.score_screen, self.score_title, settings.SCORE)
+        self._draw_value_panel(self.level_screen, self.level_title, self.game.level)
 
-        self._draw_panel(self.score_screen, self.score_title)
-        score = str(settings.SCORE)
-        score_w, score_h = self.score_font.size(score)
-        panel_w, panel_h = self.score_screen.get_size()
-        self.score_screen.blit(self.score_font.render(score, True, EMPTY_COLOR),
-                               (panel_w / 2 - score_w / 2, panel_h / 2 - score_h / 2))
-
+        side = self.score_screen.get_height()
         self.main_screen.blit(self.game_screen, (0, 0))
         self.main_screen.blit(self.next_fig_screen, (settings.GAME_WIDTH, 0))
-        self.main_screen.blit(self.score_screen, (settings.GAME_WIDTH, panel_h))
+        self.main_screen.blit(self.score_screen, (settings.GAME_WIDTH, side))
+        self.main_screen.blit(self.level_screen, (settings.GAME_WIDTH, 2 * side))
 
         pg.display.flip()
 
     def step(self, dt_ms):
         """Advance the game by one frame that took ``dt_ms`` milliseconds."""
-        if self.state == settings.GAME_STATE.PLAYING:
-            # FALL SPEED
+        states = settings.GAME_STATE
+        if self.state == states.PLAYING:
             self.fall_time += dt_ms
-            if self.fall_time >= FALL_INTERVAL_MS:
+            if self.fall_time >= fall_interval_ms(self.game.level):
                 self.fall_time = 0
                 self.x, self.y = self.game.update_fig(self.x, self.y, self.fig_mat, "DOWN")
-            # EVENTS
-            for event in pg.event.get():
-                if event.type == pg.QUIT:
-                    self.state = settings.GAME_STATE.QUIT
-                if event.type == pg.KEYDOWN:
-                    self.check_events(event)
 
-            # SELECTING NEW FIGURE WHEN COLLISION IS DETECTED
-            if self.state == settings.GAME_STATE.PLAYING and not self.game.check_collision(self.x, self.y, self.fig_mat):
-                self.x, self.y, self.fig_mat = self.new_figure()
-                self.fall_time = 0
+        for event in pg.event.get():
+            # In the browser there is no window to close: never end the loop there.
+            if event.type == pg.QUIT and not in_browser():
+                self.state = states.QUIT
+            elif event.type == pg.KEYDOWN:
+                self.handle_key(event)
 
-            # DRAWING
-            self.draw()
+        # SELECTING NEW FIGURE WHEN COLLISION IS DETECTED
+        if self.state == states.PLAYING and not self.game.check_collision(self.x, self.y, self.fig_mat):
+            self.x, self.y, self.fig_mat = self.new_figure()
+            self.fall_time = 0
 
-        elif self.state == settings.GAME_STATE.LOST:
-            self.draw()
-            for event in pg.event.get():
-                if event.type == pg.QUIT or (event.type == pg.KEYDOWN and event.key == pg.K_ESCAPE):
-                    self.state = settings.GAME_STATE.QUIT
+        self.draw()
 
     async def run(self):
         # Async so pygbag (WebAssembly) can hand control back to the browser
         # every frame; on the desktop asyncio.run() drives it the same way.
         while self.state != settings.GAME_STATE.QUIT:
-            self.clock.tick(60)
-            self.step(self.clock.get_rawtime())
+            # tick() returns the real time since the last frame, including its wait
+            self.step(self.clock.tick(60))
             await asyncio.sleep(0)
         pg.quit()
 
