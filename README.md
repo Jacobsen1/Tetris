@@ -15,7 +15,18 @@ python -m venv .venv
 .venv/bin/python main.py
 ```
 
-Controls: ←/→ move, ↓ soft drop, ↑ rotate, Space hard drop, Esc quit.
+Controls: ←/→ move, ↓ soft drop, ↑ rotate, Space hard drop, P or Esc
+pause/resume, R or Enter new game after "Game Over".
+
+Escape pauses instead of quitting, on every platform, so the game behaves the
+same on the desktop and in the browser. On the desktop you quit by closing the
+window. In the browser (pygbag, `sys.platform == "emscripten"`) the game never
+ends its loop, because a stopped loop freezes the iframe in the game hub; a
+window-close event is ignored there too.
+
+Levels: every 10 cleared lines raises the level by one. Pieces fall every
+300 ms at level 1, 25 ms faster per level, down to 50 ms. Clearing 1/2/3/4 lines
+at once scores 100/300/500/800 × level.
 
 ## UI tests
 

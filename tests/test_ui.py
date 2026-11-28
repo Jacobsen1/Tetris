@@ -10,6 +10,7 @@ import pytest
 
 import settings
 from conftest import LANDED_COLOR, ROOT, post_key
+from main import fall_interval_ms
 
 BOTTOM = settings.BOARD_HEIGHT - 1
 
@@ -304,7 +305,6 @@ def test_restart_keys_do_nothing_while_playing(game):
 # --- levels -------------------------------------------------------------------------------
 
 def test_fall_speed_curve():
-    from main import fall_interval_ms
     speeds = [fall_interval_ms(level) for level in range(1, 30)]
     assert speeds[0] == 300
     assert all(a > b for a, b in zip(speeds, speeds[1:]) if a > speeds[-1])
@@ -320,7 +320,6 @@ def clear_bottom_lines(game, count):
 
 
 def test_clearing_lines_scores_and_raises_level_and_speed(make_game):
-    from main import fall_interval_ms
     game = make_game("I")
     clear_bottom_lines(game, 9)
     assert game.placed_cells() == set()

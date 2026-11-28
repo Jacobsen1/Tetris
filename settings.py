@@ -3,6 +3,7 @@ class game_states:
     PLAYING = 0
     LOST = 1
     QUIT = 2
+    PAUSED = 3
 
 
 BOARD_WIDTH = 12

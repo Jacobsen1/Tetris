@@ -9,6 +9,10 @@ colors = [(255, 0, 0), (220, 255, 0), (0, 255, 50),
 # (row, column) offset per move direction; anything else (e.g. "ROTATE") is (0, 0)
 DIRECTIONS = {"DOWN": (1, 0), "LEFT": (0, -1), "RIGHT": (0, 1)}
 
+LINES_PER_LEVEL = 10
+# points for clearing 1-4 lines at once, multiplied by the current level
+LINE_POINTS = (0, 100, 300, 500, 800)
+
 
 def piece_cells(x, y, fig_mat):
     """Board (row, column) of every filled cell of ``fig_mat`` placed at (x, y)."""
@@ -26,6 +30,7 @@ class Game:
         self.finished_figures = []
         self.color_ind = -1
         self.current_color = -1
+        self.lines = 0
 
         rows, cols, size = settings.BOARD_HEIGHT, settings.BOARD_WIDTH, settings.CELL_SIZE
         self.grid = [[Fig.empty() for _ in range(cols)] for _ in range(rows)]
@@ -37,6 +42,10 @@ class Game:
         for r in range(rows):
             self.borders.append(self.cell_rect(r, -1))
             self.borders.append(self.cell_rect(r, cols))
+
+    @property
+    def level(self):
+        return 1 + self.lines // LINES_PER_LEVEL
 
     def cell_rect(self, row, col):
         size = self.settings.CELL_SIZE
@@ -163,6 +172,10 @@ class Game:
                     if fig.is_fig and fig.placed:
                         self.grid[j+1][k] = fig
                         self.grid[j][k] = Fig.empty()
+
+        if removed_rows:
+            self.settings.SCORE += LINE_POINTS[len(removed_rows)] * self.level
+            self.lines += len(removed_rows)
 
     def draw_next_fig(self, next_fig_screen, next_fig_mat):
         size = self.settings.CELL_SIZE
