@@ -13,7 +13,7 @@ import pygame as pg
 
 import hub
 import settings
-from conftest import lose
+from conftest import lose, post_key
 
 
 class FakeWindow:
@@ -170,3 +170,28 @@ def test_web_build_ships_every_game_module():
     finally:
         sys.path.pop(0)
     assert set(build_web.SOURCES) == {p.name for p in ROOT.glob("*.py")}
+
+
+def test_hub_message_without_a_type_is_ignored(make_game):
+    game, window = browser_game(make_game)
+    window.inbox.append({"source": "game-hub", "v": 1, "payload": {}})
+    game.frame()  # must not end the game loop
+    assert game.state == settings.GAME_STATE.PLAYING
+
+
+def test_hub_pause_applies_before_that_frames_gravity(make_game):
+    game, window = browser_game(make_game)
+    before = game.active_cells()
+    window.deliver("hub:pause")
+    game.frame(dt_ms=5000)  # a throttled frame, as when the tab was hidden
+    assert game.state == settings.GAME_STATE.PAUSED
+    assert game.active_cells() == before
+
+
+def test_loss_and_restart_in_one_frame_still_reports_the_score(make_game):
+    game, window = browser_game(make_game, "O")
+    for _ in range(30):  # hard drops until the stack is full, then Enter, all in one frame
+        post_key(pg.K_SPACE)
+    post_key(pg.K_RETURN)
+    game.frame()
+    assert [t for t, _ in window.sent()] == ["ready", "game:started", "game:over", "score:add", "game:started"]
