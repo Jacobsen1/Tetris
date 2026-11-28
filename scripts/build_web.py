@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCES = ["main.py", "game.py", "Fig.py", "Figures.py", "settings.py"]
+SOURCES = ["main.py", "game.py", "hub.py", "Fig.py", "Figures.py", "settings.py"]
 STAGE = ROOT / "build" / "stage" / "tetris"
 OUT = ROOT / "build" / "web"
 

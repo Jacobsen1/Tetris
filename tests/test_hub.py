@@ -161,3 +161,14 @@ def test_connect_uses_pygbag_window_only_in_the_browser(monkeypatch):
     connected = hub.connect()
     assert connected.connected
     assert window.sent() == [("ready", None)]
+
+
+def test_web_build_ships_every_game_module():
+    from conftest import ROOT
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        import build_web
+    finally:
+        sys.path.pop(0)
+    assert set(build_web.SOURCES) == {p.name for p in ROOT.glob("*.py")}
