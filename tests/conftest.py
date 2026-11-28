@@ -96,8 +96,17 @@ class Driver:
         return tuple(surface.get_at((col * size + size // 2, row * size + size // 2)))[:3]
 
 
-def make_driver(letters):
-    app = TetrisApp(rng=SequenceRng(letters))
+def lose(game):
+    """Hard-drop pieces until the stack reaches the top and the game is over."""
+    for _ in range(30):
+        if game.state == settings.GAME_STATE.LOST:
+            return
+        game.press(pg.K_SPACE)
+    raise AssertionError("game did not end")
+
+
+def make_driver(letters, hub=None):
+    app = TetrisApp(rng=SequenceRng(letters), hub=hub)
     pg.event.clear()
     driver = Driver(app)
     driver.frame()

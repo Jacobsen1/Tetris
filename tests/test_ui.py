@@ -9,7 +9,7 @@ import pygame as pg
 import pytest
 
 import settings
-from conftest import LANDED_COLOR, ROOT, post_key
+from conftest import LANDED_COLOR, ROOT, lose, post_key
 from main import fall_interval_ms
 
 BOTTOM = settings.BOARD_HEIGHT - 1
@@ -21,14 +21,6 @@ def rows(cells):
 
 def cols(cells):
     return {c for _, c in cells}
-
-
-def lose(game):
-    for _ in range(30):
-        if game.state == settings.GAME_STATE.LOST:
-            return
-        game.press(pg.K_SPACE)
-    raise AssertionError("game did not end")
 
 
 # --- start-up -----------------------------------------------------------------
