@@ -134,7 +134,6 @@ def test_settings_from_the_hub_are_kept(make_game):
     window.deliver("settings", {"playerName": "Ada", "theme": "dark", "sound": False})
     game.frame()
     assert game.app.hub.settings == {"playerName": "Ada", "theme": "dark", "sound": False}
-    assert game.app.hub.muted
 
 
 def test_unknown_messages_are_ignored(make_game):
@@ -147,7 +146,6 @@ def test_unknown_messages_are_ignored(make_game):
 def test_desktop_hub_is_a_no_op(make_game):
     game = make_game("O")
     assert not game.app.hub.connected
-    assert not game.app.hub.muted
     lose(game)          # sends nothing, raises nothing
     game.press(pg.K_r)
     assert game.state == settings.GAME_STATE.PLAYING

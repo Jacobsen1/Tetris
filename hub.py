@@ -42,11 +42,6 @@ class Hub:
     def connected(self):
         return self.window is not None
 
-    @property
-    def muted(self):
-        """True when the player turned the sound off in the hub (Tetris has no sound yet)."""
-        return bool(self.settings) and self.settings.get("sound") is False
-
     def send(self, type, payload=None):
         if self.window is None:
             return
