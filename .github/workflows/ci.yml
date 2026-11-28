@@ -26,7 +26,7 @@ jobs:
         run: python -m pip install -r requirements-dev.txt
 
       - name: Build (byte-compile sources)
-        run: python -m compileall -q main.py game.py Figures.py Fig.py settings.py
+        run: python -m compileall -q main.py game.py hub.py Figures.py Fig.py settings.py
 
       - name: Run UI tests
         run: python -m pytest -v --junitxml=test-results/junit.xml

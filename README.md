@@ -59,3 +59,15 @@ gesture before audio/media can start). The browser runtime is CPython 3.12
 loaded from the pygbag CDN, so game code must stay compatible with 3.12.
 `build/web/` can be hosted on any static host. In the game hub it is served
 on port 5004.
+
+### In the game hub
+
+In the hub's iframe, `hub.py` talks to the hub with `postMessage` (the
+protocol is in the hub's SDK README, "Games in an iframe"): Tetris sends
+`ready` when it starts, `game:started` for every new game and `game:over` plus
+`score:add` with the final score when a game is lost, so the hub saves it
+under the player's name. It pauses on the hub's `hub:pause` (tab hidden,
+settings or menu open) and resumes on `hub:resume`, unless the player paused
+it. It keeps the hub's `settings` (Tetris has no sound yet to mute). On the
+desktop `hub.py` does nothing. `tests/test_hub.py` checks it with the browser
+window faked.

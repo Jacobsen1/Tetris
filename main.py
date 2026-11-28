@@ -7,6 +7,7 @@ import pygame as pg
 from Fig import EMPTY_COLOR
 from Figures import Figures
 from game import Game
+import hub as game_hub
 import settings
 
 FALL_INTERVAL_MS = 300       # level 1
@@ -37,8 +38,10 @@ class TetrisApp:
     frame (e.g. from UI tests running with ``SDL_VIDEODRIVER=dummy``).
     """
 
-    def __init__(self, rng=None) -> None:
+    def __init__(self, rng=None, hub=None) -> None:
         pg.init()
+        # the game hub around the iframe in the browser; a no-op on the desktop
+        self.hub = hub or game_hub.connect()
 
         self.main_screen = pg.display.set_mode(settings.WINDOW_SIZE)
         pg.display.set_caption("Tetris")
@@ -70,6 +73,9 @@ class TetrisApp:
         self.game = Game(settings)
         self.x, self.y, self.fig_mat = self.new_figure()
         self.fall_time = 0
+        self.paused_by_hub = False
+        self.loss_reported = False
+        self.hub.game_started()
 
     @property
     def state(self):
@@ -119,8 +125,26 @@ class TetrisApp:
         elif self.state == states.PAUSED:
             if event.key in PAUSE_KEYS:
                 self.state = states.PLAYING
+                self.paused_by_hub = False
         elif self.state == states.LOST and event.key in RESTART_KEYS:
+            self.report_loss()  # before the new game, in case both came in one frame
             self.new_game()
+
+    def handle_hub_message(self, message):
+        """hub:pause pauses a running game; hub:resume resumes it unless the player paused it."""
+        states = settings.GAME_STATE
+        if message.get("type") == "hub:pause" and self.state == states.PLAYING:
+            self.state = states.PAUSED
+            self.paused_by_hub = True
+        elif message.get("type") == "hub:resume" and self.paused_by_hub:
+            self.state = states.PLAYING
+            self.paused_by_hub = False
+
+    def report_loss(self):
+        """Send the hub the final score, once per lost game."""
+        if self.state == settings.GAME_STATE.LOST and not self.loss_reported:
+            self.loss_reported = True
+            self.hub.game_over(settings.SCORE)
 
     def _panel_title(self, text, panel_width):
         return self.myfont.render(text, True, WHITE), panel_width / 2 - self.myfont.size(text)[0] / 2
@@ -178,6 +202,10 @@ class TetrisApp:
     def step(self, dt_ms):
         """Advance the game by one frame that took ``dt_ms`` milliseconds."""
         states = settings.GAME_STATE
+        # first, so a hub:pause stops this frame's gravity too
+        for message in self.hub.take():
+            self.handle_hub_message(message)
+
         if self.state == states.PLAYING:
             self.fall_time += dt_ms
             if self.fall_time >= fall_interval_ms(self.game.level):
@@ -196,6 +224,7 @@ class TetrisApp:
             self.x, self.y, self.fig_mat = self.new_figure()
             self.fall_time = 0
 
+        self.report_loss()
         self.draw()
 
     async def run(self):
