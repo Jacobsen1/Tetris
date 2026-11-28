@@ -202,8 +202,8 @@ class TetrisApp:
         # Async so pygbag (WebAssembly) can hand control back to the browser
         # every frame; on the desktop asyncio.run() drives it the same way.
         while self.state != settings.GAME_STATE.QUIT:
-            self.clock.tick(60)
-            self.step(self.clock.get_rawtime())
+            # tick() returns the real time since the last frame, including its wait
+            self.step(self.clock.tick(60))
             await asyncio.sleep(0)
         pg.quit()
 
